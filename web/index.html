@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JobPilot · 校招求职助手</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='9' fill='%234f46e5'/><text x='16' y='22' font-size='14' font-family='sans-serif' font-weight='bold' fill='white' text-anchor='middle'>JP</text></svg>">
+<link rel="stylesheet" href="/style.css?v=5">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="logo">JP</div>
+  <div class="brand">
+    <h1>JobPilot</h1>
+    <span class="sub">校招岗位匹配 · 模拟面试 · 求职问答</span>
+  </div>
+  <div class="status" id="status">
+    <span class="dot"></span><span id="statusText">连接中…</span>
+  </div>
+</header>
+
+<nav class="tabs">
+  <button class="tab active" data-tab="analyze">简历分析</button>
+  <button class="tab" data-tab="interview">模拟面试</button>
+  <button class="tab" data-tab="chat">自由问答</button>
+</nav>
+
+<main class="wrap">
+
+  <!-- ============ Tab 1：简历分析 ============ -->
+  <section class="panel active" id="panel-analyze">
+    <div class="grid">
+      <div class="card">
+        <h2>上传简历</h2>
+        <p class="hint">支持 PDF / DOCX / TXT，最大 10 MB</p>
+
+        <div class="dropzone" id="dropzone">
+          <div class="icon">📄</div>
+          <div class="main">点击选择，或把文件拖到这里</div>
+          <div class="desc">简历只用于本次分析，不会长期保存</div>
+          <input type="file" id="fileInput" accept=".pdf,.docx,.txt">
+        </div>
+
+        <div class="filebar" id="filebar">
+          <span class="name" id="fileName"></span>
+          <span class="size" id="fileSize"></span>
+          <button class="clear" id="clearFile" title="移除">✕</button>
+        </div>
+
+        <div class="form-row" style="margin-top:18px">
+          <label class="field" for="jdInput">目标岗位 JD（可选）</label>
+          <textarea id="jdInput" placeholder="粘贴 JD 可以让匹配更准，不填也能分析"></textarea>
+        </div>
+
+        <button class="btn primary" id="btnAnalyze" disabled>
+          <span class="btn-text">开始分析</span>
+          <span class="spinner"></span>
+        </button>
+        <p class="tip">首次分析约需 30–150 秒，请勿关闭页面</p>
+      </div>
+
+      <div class="card result-card">
+        <div class="result-head">
+          <h2>分析报告</h2>
+          <div class="actions" id="analyzeActions" style="display:none">
+            <button class="btn ghost sm" id="btnGoInterview">去模拟面试 →</button>
+            <button class="btn ghost sm" id="btnCopy">复制</button>
+          </div>
+        </div>
+        <div class="empty" id="analyzeEmpty">
+          <div class="empty-icon">📊</div>
+          <p>上传简历后，这里会显示分析报告</p>
+        </div>
+        <div class="markdown" id="analyzeResult" style="display:none"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ Tab 2：模拟面试 ============ -->
+  <section class="panel" id="panel-interview">
+    <div class="grid with-aside">
+
+      <aside class="card session-list">
+        <div class="session-head">
+          <h2>历史面试</h2>
+          <button class="icon-btn" id="btnNewInterview" title="开一场新面试">＋</button>
+        </div>
+        <div class="session-items" id="interviewSessions">
+          <p class="session-empty">加载中…</p>
+        </div>
+      </aside>
+
+      <div class="card">
+        <h2>面试设置</h2>
+        <p class="hint">题目会从「简历里证据薄弱的项」生成，不是随机问</p>
+
+        <div class="notice" id="interviewNotice">
+          需要先在「简历分析」里上传并分析一份简历，才能开始面试。
+        </div>
+
+        <div class="form-row">
+          <label class="field">当前简历</label>
+          <div class="pill-row" id="resumePill">
+            <span class="pill muted">未上传</span>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <label class="field">结束方式</label>
+          <div class="mode-row">
+            <label class="mode-opt">
+              <input type="radio" name="imode" value="auto" checked>
+              <span>模型判断（4–10 题）</span>
+            </label>
+            <label class="mode-opt">
+              <input type="radio" name="imode" value="fixed">
+              <span>固定题数</span>
+            </label>
+          </div>
+          <small id="fixedHint" style="display:none">
+            固定题数
+            <select id="maxRounds">
+              <option value="3">3 题</option>
+              <option value="5" selected>5 题</option>
+              <option value="8">8 题</option>
+            </select>
+          </small>
+        </div>
+
+        <button class="btn primary" id="btnStartInterview" disabled>
+          <span class="btn-text">开始面试</span>
+          <span class="spinner"></span>
+        </button>
+        <button class="btn ghost" id="btnPauseInterview" style="margin-top:8px;display:none">
+          暂停
+        </button>
+
+        <div class="progress-box" id="progressBox" style="display:none">
+          <div class="progress-label">
+            <span>进度</span>
+            <span id="progressText">1 / 5</span>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" id="progressFill"></div>
+          </div>
+          <div class="avg-box">
+            平均分 <strong id="avgScore">—</strong>
+          </div>
+        </div>
+      </div>
+
+      <div class="card chat-card">
+        <div class="chat-head">
+          <h2>面试对话</h2>
+          <button class="btn ghost sm" id="btnEndInterview" style="display:none">
+            提前结束并出报告
+          </button>
+        </div>
+
+        <div class="chat-body" id="interviewBody">
+          <div class="empty">
+            <div class="empty-icon">🎤</div>
+            <p>点「开始面试」后，这里会出现第一道题</p>
+          </div>
+        </div>
+
+        <div class="chat-input" id="interviewInput" style="display:none">
+          <textarea id="answerInput" rows="2"
+                    placeholder="输入你的回答…（Ctrl + Enter 发送）"></textarea>
+          <button class="btn primary sm" id="btnSendAnswer">发送</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ Tab 3：自由问答 ============ -->
+  <section class="panel" id="panel-chat">
+    <div class="grid with-aside chat-grid">
+
+      <aside class="card session-list">
+        <div class="session-head">
+          <h2>历史对话</h2>
+          <button class="icon-btn" id="btnNewChat" title="开始新对话">＋</button>
+        </div>
+        <div class="session-items" id="chatSessions">
+          <p class="session-empty">加载中…</p>
+        </div>
+      </aside>
+
+      <div class="card chat-card">
+        <div class="chat-head">
+          <div>
+            <h2>求职问答</h2>
+            <p class="hint" style="margin:2px 0 0">
+              不上传简历也能问｜已上传简历时会引用你的原文回答
+            </p>
+          </div>
+          <button class="btn ghost sm" id="btnResetChat">清空对话</button>
+        </div>
+
+        <div class="chat-body" id="chatBody">
+          <div class="empty">
+            <div class="empty-icon">💬</div>
+            <p>可以问：我这个简历投什么方向好？<br>缺什么技能？面试会被问什么？</p>
+          </div>
+        </div>
+
+        <div class="quick-row" id="quickRow">
+          <button class="chip" data-q="我是软件工程本科，做过一个 RAG 项目，适合投什么岗位？">适合投什么岗位</button>
+          <button class="chip" data-q="简历里的项目描述怎么写才有说服力？">项目怎么写</button>
+          <button class="chip" data-q="校招技术面一般会问什么？">技术面问什么</button>
+          <button class="chip" data-q="没有实习经历，简历怎么补？">没有实习怎么办</button>
+        </div>
+
+        <div class="chat-input">
+          <textarea id="chatInput" rows="2"
+                    placeholder="输入问题…（Ctrl + Enter 发送）"></textarea>
+          <button class="btn primary sm" id="btnSendChat">发送</button>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script src="/app.js?v=5"></script>
+</body>
+</html>
