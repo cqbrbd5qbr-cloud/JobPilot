@@ -180,16 +180,6 @@ def llm():
     return _llm
 
 
-def chat_once(system: str, messages: list[dict], max_tokens: int = 1200) -> str:
-    r = llm().chat.completions.create(
-        model=MODEL,
-        messages=[{"role": "system", "content": system}] + messages,
-        temperature=0.4,
-        max_tokens=max_tokens,
-    )
-    return (r.choices[0].message.content or "").strip()
-
-
 def parse_json_obj(raw: str) -> dict | None:
     raw = re.sub(r"^```(?:json)?|```$", "", raw.strip(), flags=re.M).strip()
     m = re.search(r"\{.*\}", raw, flags=re.S)
@@ -206,28 +196,9 @@ def parse_json_obj(raw: str) -> dict | None:
 # web_backend 只负责 HTTP，不再保留第二份实现。
 
 
-# ------------------------------------------------ 自由问答的 system prompt
-CHAT_SYS = """你是 JobPilot 的求职顾问，服务对象是 2026/2027 届校招应届生（软件工程等专业）。
-
-【能力边界】
-你能做：简历诊断、岗位方向选择、技能补强建议、面试准备、求职策略。
-你不做：编造公司内幕、承诺拿 offer、评价具体某个人。
-
-【硬性要求】
-1. 回答要具体，给可执行的动作，不要「多练习」「多投递」这类空话
-2. 涉及简历时，引用【简历原文】里的句子作为依据；没有依据就说「需要你补充」
-3. 不确定的就说「我不确定」，不要编
-4. 单次回答控制在 300 字以内，除非用户要求详细展开
-5. 用 Markdown 组织（小标题、列表），但不要过度使用
-
-【当前是否有简历】
-{resume_note}"""
-
-
 # ------------------------------------------------ 缓存与会话
 STATE_CACHE: dict[str, dict] = {}   # resume_id -> 图状态
 SESSIONS: dict[str, dict] = {}      # interview session
-CHATS: dict[str, dict] = {}         # chat session
 
 
 _ig_module = None
@@ -264,7 +235,7 @@ def health() -> dict:
     return {"status": "ok", "model": MODEL,
             "report_model": report_model(),
             "resumes": len(STATE_CACHE), "interviews": len(SESSIONS),
-            "chats": len(CHATS), "db": jp_db.available()}
+            "db": jp_db.available()}
 
 
 # ---------- 静态前端 ----------
@@ -598,109 +569,6 @@ def interview_session_delete(sid: str) -> dict:
             saver.delete_thread(sid)
     except Exception as e:
         print(f"[warn] 删除图状态失败：{type(e).__name__}: {e}")
-    return {"ok": True}
-
-
-# ---------- 自由问答 ----------
-class ChatReq(BaseModel):
-    message: str
-    session_id: str | None = None
-    resume_id: str | None = None
-
-
-@app.post("/api/chat")
-def chat(req: ChatReq) -> dict:
-    msg = (req.message or "").strip()
-    if not msg:
-        raise HTTPException(400, "消息不能为空")
-
-    sid = req.session_id or uuid.uuid4().hex[:8]
-    rec = jp_db.get_session(sid) or {}
-    s = CHATS.setdefault(sid, {"history": [], "resume_id": None})
-    if req.resume_id:
-        s["resume_id"] = req.resume_id
-    if not s["history"]:
-        s["history"] = jp_db.list_messages(sid, 20)     # 重启后从库里恢复
-
-    # 拼简历上下文
-    resume_note = "当前没有上传简历。你可以给通用的求职建议。"
-    ctx = ""
-    rid_of_chat = s.get("resume_id") or rec.get("resume_id") or ""
-    state = STATE_CACHE.get(rid_of_chat) or jp_db.get_resume(rid_of_chat)
-    if state:
-        p = state.get("profile") or {}
-        resume_note = "用户已上传简历，摘要如下，回答可以引用。"
-        ctx = ("\n\n【简历摘要】\n"
-               f"学校：{p.get('school')}｜学历：{p.get('degree')}｜"
-               f"届别：{p.get('grad_year')}\n"
-               f"技能：{'、'.join((p.get('skill') or [])[:12])}\n"
-               f"意向：{p.get('target_role') or '未填'}\n"
-               f"项目：{'；'.join((p.get('project') or [])[:2])}\n")
-        # 附上前几条已核实结论，作为依据
-        vs = [v for v in (state.get("verified") or []) if v.get("supported")][:5]
-        if vs:
-            ctx += "\n【已核实结论（可引用原文）】\n"
-            for v in vs:
-                ctx += f"- {v['claim']}（原文：{v['quote']}）\n"
-
-    system = CHAT_SYS.format(resume_note=resume_note) + ctx
-
-    history = s["history"][-8:]
-    messages = history + [
-        {"role": "user", "content": msg}
-    ]
-
-    try:
-        reply = chat_once(system, messages, 1500)
-    except Exception as e:
-        raise HTTPException(500, f"回答失败：{type(e).__name__}: {e}")
-
-    new_msgs = [{"role": "user", "content": msg},
-                {"role": "assistant", "content": reply}]
-    s["history"].extend(new_msgs)
-    s["history"] = s["history"][-20:]
-
-    # 顺序不能反：jp_chat_messages.session_id 有外键指向 jp_sessions，
-    # 先插消息会因为会话行还不存在而外键冲突（第一轮必然丢消息）。
-    jp_db.upsert_session({
-        "id": sid, "kind": "chat",
-        "resume_id": rid_of_chat or None,
-        "title": rec.get("title") or msg[:24],
-        "ended": False,
-    })
-    jp_db.add_messages(sid, new_msgs)
-
-    return {"session_id": sid, "reply": reply}
-
-
-@app.get("/api/chat/sessions")
-def chat_sessions() -> list[dict]:
-    return jp_db.list_sessions("chat")
-
-
-@app.get("/api/chat/session/{sid}")
-def chat_session_detail(sid: str) -> dict:
-    rec = jp_db.get_session(sid)
-    if not rec:
-        raise HTTPException(404, "会话不存在")
-    rec["msgs"] = jp_db.list_messages(sid, 100)
-    return rec
-
-
-@app.delete("/api/chat/session/{sid}")
-def chat_session_delete(sid: str) -> dict:
-    CHATS.pop(sid, None)
-    jp_db.delete_session(sid)
-    return {"ok": True}
-
-
-class ResetReq(BaseModel):
-    session_id: str
-
-
-@app.post("/api/chat/reset")
-def chat_reset(req: ResetReq) -> dict:
-    CHATS.pop(req.session_id, None)
     return {"ok": True}
 
 
